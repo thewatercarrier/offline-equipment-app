@@ -1,5 +1,7 @@
 # Lab Equipment — an offline-first equipment app
 
+[![tests](https://github.com/thewatercarrier/offline-equipment-app/actions/workflows/tests.yml/badge.svg)](https://github.com/thewatercarrier/offline-equipment-app/actions/workflows/tests.yml)
+
 A small system for lending lab equipment and handing out supplies, built to
 keep working **without an internet connection**.
 
@@ -166,6 +168,46 @@ python3 tools/generate_scenarios.py    # regenerates the expected results of the
 6. Open the Log tab, tap **Unlock**, enter the PIN (`1234`), and either
    **Confirm** ("yes, Daniel has it") or **Fix** (pick who really has it).
    After the next sync, the flag is gone on every tablet.
+
+## Security and known limitations
+
+This is built for a lab's own Wi-Fi and is **not hardened**. These are the
+gaps I know about, roughly from most to least serious:
+
+- **Tablets are not authenticated.** The server only checks that the device
+  name in a request (`T1`, `T2`, …) exists in the setup. Anyone who can reach
+  the server can send operations as any tablet, including `RESOLVE`
+  operations, which are meant to be manager-only.
+- **The manager PIN is only checked on the tablet.** The server never sees it.
+  Its hash is part of the setup that `GET /setup` gives to anyone, and a
+  4-digit PIN hashed with plain SHA-256 can be found by trying all 10,000
+  options in well under a second. The PIN keeps a passer-by away from the
+  tablet screen, nothing more.
+- **No encryption in transit.** The app talks to the server over plain HTTP,
+  so anyone on the same network can read names and who has what, and change
+  requests on the way.
+- **Everything is readable without logging in.** `GET /state` returns the full
+  history.
+- **One slow client can stall the server.** Requests are handled one at a
+  time, and there is no limit on request size or time.
+- **Tablet data is stored unencrypted** in the app's local database.
+- **Backdated records are accepted.** An operation's time can be in the past,
+  because offline records really are old. Only times *ahead* of the server
+  are capped and flagged, so a malicious tablet could insert records into the
+  past.
+
+How I would close them:
+
+1. Serve over HTTPS and have the app accept only the lab server's certificate.
+2. Give each tablet its own secret during setup, and have the server reject
+   any sync that isn't signed with that tablet's key.
+3. Move manager actions to the server: the manager signs in with a real
+   password, stored with a slow hash such as Argon2 and with limited attempts,
+   and the server only accepts a `RESOLVE` that carries a valid manager token.
+   Stop sending the PIN hash to tablets.
+4. Require authentication for `/state`, limit request size and time, and
+   handle requests concurrently.
+5. Encrypt the local database with a key from the device's keychain.
 
 ## Project history
 

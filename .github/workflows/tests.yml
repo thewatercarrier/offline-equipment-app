@@ -1,0 +1,55 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  engine:
+    name: Sync engine and server
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Get packages
+        run: |
+          (cd core && dart pub get)
+          (cd server && dart pub get)
+
+      - name: Analyze
+        run: |
+          (cd core && dart analyze --fatal-infos)
+          (cd server && dart analyze --fatal-infos)
+
+      - name: Build the command-line runner
+        run: |
+          mkdir -p core/build
+          dart compile exe core/bin/run.dart -o core/build/run
+
+      - name: Scenario tests
+        run: python3 tests/compare.py
+
+      - name: Random comparison with the Python reference
+        # A new seed on every run, printed in the log so a failure can be replayed.
+        run: python3 tools/random_test.py 200 ${{ github.run_number }}
+
+  app:
+    name: Flutter app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Analyze
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze
