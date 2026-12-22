@@ -1,0 +1,15 @@
+{"line":1,"command":"device_state","status":"OK"}
+{"line":2,"command":"device_state","status":"OK"}
+{"line":3,"command":"operation","status":"OK","op_id":"T1-1","clock":1}
+{"line":4,"command":"operation","status":"OK","op_id":"T2-1","clock":1}
+{"line":5,"command":"operation","status":"REJECTED","code":"INSUFFICIENT_STOCK"}
+{"line":6,"command":"operation","status":"OK","op_id":"T2-2","clock":2}
+{"line":7,"command":"operation","status":"REJECTED","code":"INSUFFICIENT_STOCK"}
+{"line":8,"command":"device_state","status":"OK"}
+{"line":9,"command":"device_state","status":"OK"}
+{"line":10,"command":"sync","status":"OK","sent":2,"duplicates":0,"received":0,"clock":2,"remaining":0,"results":[{"op_id":"T2-1","status":"ACCEPTED"},{"op_id":"T2-2","status":"ACCEPTED"}],"changed":[]}
+{"line":11,"command":"sync","status":"OK","sent":1,"duplicates":0,"received":2,"clock":2,"remaining":0,"results":[{"op_id":"T1-1","status":"ACCEPTED"}],"changed":[{"op_id":"T2-1","status":"REJECTED","code":"INSUFFICIENT_STOCK"}]}
+{"line":12,"command":"query","status":"OK","equipment":{"E1":null,"E2":null,"E3":null},"stock":{"M1":5,"M2":10},"operations":[{"op_id":"T1-1","clock":1,"status":"ACCEPTED"},{"op_id":"T2-1","clock":1,"status":"REJECTED","code":"INSUFFICIENT_STOCK"},{"op_id":"T2-2","clock":2,"status":"ACCEPTED"}]}
+{"line":13,"command":"query","status":"OK","open":true,"clock":2,"equipment":{"E1":null,"E2":null,"E3":null},"stock":{"M1":6,"M2":10},"pending":[],"next_retry":0}
+{"line":14,"command":"sync","status":"OK","sent":0,"duplicates":0,"received":1,"clock":2,"remaining":0,"results":[],"changed":[]}
+{"line":15,"command":"query","status":"OK","open":true,"clock":2,"equipment":{"E1":null,"E2":null,"E3":null},"stock":{"M1":5,"M2":10},"pending":[],"next_retry":0}

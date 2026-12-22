@@ -1,0 +1,11 @@
+name: equipment_server
+description: A small HTTP server that exposes the sync engine.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.3.0
+
+dependencies:
+  equipment_sync:
+    path: ../core

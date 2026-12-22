@@ -1,0 +1,7 @@
+name: equipment_sync
+description: Sync engine for an offline-first lab equipment app.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.3.0

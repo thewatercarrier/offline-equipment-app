@@ -1,0 +1,9 @@
+.dart_tool/
+build/
+.idea/
+*.iml
+app/ios/Pods/
+app/.flutter-plugins*
+__pycache__/
+server.log
+.DS_Store

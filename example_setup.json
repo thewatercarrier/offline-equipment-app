@@ -1,0 +1,39 @@
+{
+  "settings": {
+    "battery_threshold": 30,
+    "mobile_batch": 1,
+    "initial_backoff_s": 6,
+    "max_backoff_s": 24
+  },
+  "roles": {
+    "STUDENT": {
+      "max_equipment": 3
+    },
+    "RESEARCHER": {
+      "max_equipment": 2
+    }
+  },
+  "users": [
+    {"id": "u1", "name": "Alice Carter", "role": "STUDENT"},
+    {"id": "u2", "name": "Ben Turner", "role": "STUDENT"},
+    {"id": "u3", "name": "Clara Hughes", "role": "RESEARCHER"},
+    {"id": "u4", "name": "Daniel Price", "role": "STUDENT"}
+  ],
+  "equipment": [
+    {"id": "HM8", "name": "STM32 development board"},
+    {"id": "JW20", "name": "VR headset"},
+    {"id": "JC45", "name": "Raspberry Pi 5"},
+    {"id": "H2", "name": "ESP32 development board"},
+    {"id": "RP6", "name": "Jetson Nano"}
+  ],
+  "supplies": [
+    {"id": "M1", "name": "PLA filament spool", "stock": 2},
+    {"id": "M2", "name": "microSD card", "stock": 4},
+    {"id": "M3", "name": "Jumper wire pack", "stock": 2}
+  ],
+  "devices": [
+    {"id": "T1", "number": 1, "name": "Lab tablet 1"},
+    {"id": "T2", "number": 2, "name": "Lab tablet 2"},
+    {"id": "T3", "number": 3, "name": "Lab tablet 3"}
+  ]
+}

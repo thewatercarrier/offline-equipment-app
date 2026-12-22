@@ -1,0 +1,14 @@
+{"command":"operation","device":"T2","type":"RESTOCK","supply":"M1","quantity":1}
+{"command":"operation","device":"T2","type":"RESTOCK","supply":"M1","quantity":1}
+{"command":"operation","device":"T2","type":"RESTOCK","supply":"M1","quantity":1}
+{"command":"operation","device":"T2","type":"RESTOCK","supply":"M1","quantity":1}
+{"command":"operation","device":"T2","type":"RESTOCK","supply":"M1","quantity":1}
+{"command":"sync","device":"T2"}
+{"command":"operation","device":"T3","type":"CONSUME","supply":"M1","quantity":3}
+{"command":"operation","device":"T3","type":"CONSUME","supply":"M1","quantity":2}
+{"command":"sync","device":"T3"}
+{"command":"operation","device":"T3","type":"CONSUME","supply":"M1","quantity":1}
+{"command":"operation","device":"T1","type":"CONSUME","supply":"M1","quantity":2}
+{"command":"sync","device":"T1"}
+{"command":"sync","device":"T3"}
+{"command":"query","target":"SERVER"}

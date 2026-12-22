@@ -1,0 +1,12 @@
+{"line":1,"command":"operation","status":"OK","op_id":"T1-1","clock":1}
+{"line":2,"command":"operation","status":"OK","op_id":"T1-2","clock":2}
+{"line":3,"command":"operation","status":"REJECTED","code":"LIMIT_EXCEEDED"}
+{"line":4,"command":"operation","status":"REJECTED","code":"ALREADY_ON_LOAN"}
+{"line":5,"command":"operation","status":"REJECTED","code":"ALREADY_ON_LOAN"}
+{"line":6,"command":"operation","status":"OK","op_id":"T1-3","clock":3}
+{"line":7,"command":"operation","status":"OK","op_id":"T1-4","clock":4}
+{"line":8,"command":"operation","status":"REJECTED","code":"NOT_ON_LOAN"}
+{"line":9,"command":"operation","status":"OK","op_id":"T1-5","clock":5}
+{"line":10,"command":"sync","status":"OK","sent":5,"duplicates":0,"received":0,"clock":5,"remaining":0,"results":[{"op_id":"T1-1","status":"ACCEPTED"},{"op_id":"T1-2","status":"ACCEPTED"},{"op_id":"T1-3","status":"ACCEPTED"},{"op_id":"T1-4","status":"ACCEPTED"},{"op_id":"T1-5","status":"ACCEPTED"}],"changed":[]}
+{"line":11,"command":"query","status":"OK","open":true,"clock":5,"equipment":{"E1":"u1","E2":"u3","E3":"u1"},"stock":{"M1":2,"M2":10},"pending":[],"next_retry":0}
+{"line":12,"command":"query","status":"OK","equipment":{"E1":"u1","E2":"u3","E3":"u1"},"stock":{"M1":2,"M2":10},"operations":[{"op_id":"T1-1","clock":1,"status":"ACCEPTED"},{"op_id":"T1-2","clock":2,"status":"ACCEPTED"},{"op_id":"T1-3","clock":3,"status":"ACCEPTED"},{"op_id":"T1-4","clock":4,"status":"ACCEPTED"},{"op_id":"T1-5","clock":5,"status":"ACCEPTED"}]}

@@ -1,0 +1,76 @@
+{
+  "settings": {
+    "battery_threshold": 20,
+    "mobile_batch": 2,
+    "initial_backoff_s": 5,
+    "max_backoff_s": 40
+  },
+  "roles": {
+    "STUDENT": {
+      "max_equipment": 2
+    },
+    "RESEARCHER": {
+      "max_equipment": 4
+    }
+  },
+  "users": [
+    {
+      "id": "u1",
+      "name": "Alice Carter",
+      "role": "STUDENT"
+    },
+    {
+      "id": "u2",
+      "name": "Ben Turner",
+      "role": "STUDENT"
+    },
+    {
+      "id": "u3",
+      "name": "Clara Hughes",
+      "role": "RESEARCHER"
+    }
+  ],
+  "equipment": [
+    {
+      "id": "E1",
+      "name": "STM32 development board"
+    },
+    {
+      "id": "E2",
+      "name": "VR headset"
+    },
+    {
+      "id": "E3",
+      "name": "Raspberry Pi 5"
+    }
+  ],
+  "supplies": [
+    {
+      "id": "M1",
+      "name": "PLA filament spool",
+      "stock": 2
+    },
+    {
+      "id": "M2",
+      "name": "microSD card",
+      "stock": 10
+    }
+  ],
+  "devices": [
+    {
+      "id": "T1",
+      "number": 1,
+      "name": "Embedded systems lab tablet"
+    },
+    {
+      "id": "T2",
+      "number": 2,
+      "name": "3D printer room tablet"
+    },
+    {
+      "id": "T3",
+      "number": 3,
+      "name": "Basement lab tablet"
+    }
+  ]
+}
