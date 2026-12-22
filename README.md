@@ -15,6 +15,16 @@ same picture of who has what, and anything that doesn't add up shows up in a
 
 The full list of rules is in [SPEC.md](SPEC.md).
 
+## Screenshots
+
+| Needs attention (iPad) | Save anyway |
+|---|---|
+| ![A supply went below zero: the tablet explains it in plain words and offers Fix or Confirm](docs/screenshots/ipad-needs-attention.png) | ![The tablet thinks there is not enough in stock, but the person can save anyway](docs/screenshots/save-anyway.png) |
+
+| Fixing a double checkout | On a phone |
+|---|---|
+| ![The lab manager picks who really has the Jetson Nano](docs/screenshots/fix-who-has-it.png) | ![The same board was checked out twice; the phone shows a new thing to check](docs/screenshots/iphone-flag.png) |
+
 ## How it works, in short
 
 1. Every operation gets an id (`T1-3` = the 3rd operation on tablet T1) and a
