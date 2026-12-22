@@ -1,11 +1,13 @@
 {"command":"operation","device":"T1","type":"CHECKOUT","qr":"EQP-E1-18","user":"u1"}
 {"command":"operation","device":"T1","type":"CHECKOUT","qr":"EQP-E2-19","user":"u1"}
 {"command":"operation","device":"T1","type":"CHECKOUT","qr":"EQP-E3-20","user":"u1"}
+{"command":"operation","device":"T1","type":"CHECKOUT","qr":"EQP-E3-20","user":"u1","force":true}
 {"command":"operation","device":"T1","type":"CHECKOUT","qr":"EQP-E1-18","user":"u2"}
-{"command":"operation","device":"T1","type":"CHECKOUT","qr":"EQP-E1-18","user":"u1"}
+{"command":"operation","device":"T1","type":"CHECKOUT","qr":"EQP-E1-18","user":"u2","force":true}
+{"command":"query","target":"T1"}
 {"command":"operation","device":"T1","type":"RETURN","qr":"EQP-E2-19"}
-{"command":"operation","device":"T1","type":"CHECKOUT","qr":"EQP-E3-20","user":"u1"}
 {"command":"operation","device":"T1","type":"RETURN","qr":"EQP-E2-19"}
+{"command":"operation","device":"T1","type":"RETURN","qr":"EQP-E2-19","force":true}
 {"command":"operation","device":"T1","type":"CHECKOUT","qr":"EQP-E2-19","user":"u3"}
 {"command":"sync","device":"T1"}
 {"command":"query","target":"T1"}

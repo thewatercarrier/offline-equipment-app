@@ -3,7 +3,8 @@
     "battery_threshold": 20,
     "mobile_batch": 2,
     "initial_backoff_s": 5,
-    "max_backoff_s": 40
+    "max_backoff_s": 40,
+    "max_clock_skew_s": 300
   },
   "roles": {
     "STUDENT": {

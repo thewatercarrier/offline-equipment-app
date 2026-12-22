@@ -91,6 +91,23 @@ class _TestPanel extends StatelessWidget {
             ),
           ]),
 
+        section('TABLET CLOCK'),
+        SegmentedButton<int>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: 0, label: Text('Correct')),
+            ButtonSegment(value: 1, label: Text('+1 hour')),
+            ButtonSegment(value: 24, label: Text('+1 day')),
+          ],
+          selected: {s.clockOffset.inHours},
+          onSelectionChanged: (v) => s.setClockOffset(Duration(hours: v.first)),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6, left: 4),
+          child: Text('A clock ahead of the server gets flagged after sync.',
+              style: t.textTheme.bodySmall),
+        ),
+
         section('TRIGGER A FAILURE'),
         Card(
           child: Column(children: [
@@ -159,7 +176,7 @@ class _TestPanel extends StatelessWidget {
 
   static String _settingsSummary(Settings x) =>
       'battery threshold ${x.batteryThreshold}% · mobile batch ${x.mobileBatch} · '
-      'backoff ${x.initialBackoffS}–${x.maxBackoffS}s';
+      'backoff ${x.initialBackoffS}–${x.maxBackoffS}s · max clock skew ${x.maxClockSkewS}s';
 
   Future<void> _editAddress(BuildContext context) async {
     final s = AppScope.read(context);

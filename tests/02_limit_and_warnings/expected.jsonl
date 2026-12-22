@@ -1,0 +1,14 @@
+{"line":1,"command":"operation","status":"OK","op_id":"T1-1","at":0,"seq":0}
+{"line":2,"command":"operation","status":"OK","op_id":"T1-2","at":0,"seq":1}
+{"line":3,"command":"operation","status":"REJECTED","code":"LIMIT_EXCEEDED"}
+{"line":4,"command":"operation","status":"REJECTED","code":"LIMIT_EXCEEDED"}
+{"line":5,"command":"operation","status":"WARNING","code":"ALREADY_ON_LOAN"}
+{"line":6,"command":"operation","status":"OK","op_id":"T1-3","at":0,"seq":2}
+{"line":7,"command":"query","status":"OK","open":true,"clock":{"at":0,"seq":2},"equipment":{"E1":"u2","E2":"u1","E3":null},"stock":{"M1":2,"M2":10},"pending":["T1-1","T1-2","T1-3"],"next_retry":0,"open_flags":["T1-3/DOUBLE_CHECKOUT"]}
+{"line":8,"command":"operation","status":"OK","op_id":"T1-4","at":0,"seq":3}
+{"line":9,"command":"operation","status":"WARNING","code":"NOT_ON_LOAN"}
+{"line":10,"command":"operation","status":"OK","op_id":"T1-5","at":0,"seq":4}
+{"line":11,"command":"operation","status":"OK","op_id":"T1-6","at":0,"seq":5}
+{"line":12,"command":"sync","status":"OK","sent":6,"duplicates":0,"received":0,"clock":{"at":0,"seq":5},"remaining":0,"results":[{"op_id":"T1-1","status":"RECORDED"},{"op_id":"T1-2","status":"RECORDED"},{"op_id":"T1-3","status":"RECORDED"},{"op_id":"T1-4","status":"RECORDED"},{"op_id":"T1-5","status":"RECORDED"},{"op_id":"T1-6","status":"RECORDED"}],"flags_opened":["T1-3/DOUBLE_CHECKOUT","T1-5/RETURN_NOT_ON_LOAN"],"flags_closed":[]}
+{"line":13,"command":"query","status":"OK","open":true,"clock":{"at":0,"seq":5},"equipment":{"E1":"u2","E2":"u3","E3":null},"stock":{"M1":2,"M2":10},"pending":[],"next_retry":0,"open_flags":["T1-3/DOUBLE_CHECKOUT","T1-5/RETURN_NOT_ON_LOAN"]}
+{"line":14,"command":"query","status":"OK","equipment":{"E1":"u2","E2":"u3","E3":null},"stock":{"M1":2,"M2":10},"operations":[{"op_id":"T1-1","at":0,"seq":0,"received_at":0},{"op_id":"T1-2","at":0,"seq":1,"received_at":0},{"op_id":"T1-3","at":0,"seq":2,"received_at":0},{"op_id":"T1-4","at":0,"seq":3,"received_at":0},{"op_id":"T1-5","at":0,"seq":4,"received_at":0},{"op_id":"T1-6","at":0,"seq":5,"received_at":0}],"flags":[{"id":"T1-3/DOUBLE_CHECKOUT","kind":"DOUBLE_CHECKOUT","op_id":"T1-3","equipment":"E1","user":"u2","previous_user":"u1"},{"id":"T1-5/RETURN_NOT_ON_LOAN","kind":"RETURN_NOT_ON_LOAN","op_id":"T1-5","equipment":"E2"}]}

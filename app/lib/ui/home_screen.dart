@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../main.dart';
 import '../services/app_state.dart';
+import 'attention.dart';
 import 'lab_icon.dart';
 import 'operation_panel.dart';
 import 'status_panel.dart';
@@ -138,6 +139,7 @@ class StatusBar extends StatelessWidget {
     };
     final threshold = s.setup!.settings.batteryThreshold;
     final pending = s.pendingCount;
+    final flags = s.openFlags.length;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(narrow ? 14 : 16, 8, narrow ? 2 : 8, 6),
@@ -173,6 +175,13 @@ class StatusBar extends StatelessWidget {
           alert: pending > 0 ? Palette.local : null,
           tooltip: 'Pending operations',
         ),
+        if (flags > 0)
+          _Indicator(
+            icon: Icons.flag_rounded,
+            text: narrow ? '$flags' : '$flags to check',
+            alert: Palette.rejected,
+            tooltip: 'Needs attention',
+          ),
         const SizedBox(width: 4),
         FilledButton(
           style: FilledButton.styleFrom(
@@ -242,8 +251,8 @@ class _Indicator extends StatelessWidget {
 
 // =================================================================== sync card
 
-/// The result of the last sync. Rolled-back operations get a separate
-/// warning that says which operation was rejected and with which code.
+/// The result of the last sync. New flags get a separate card that says,
+/// in plain words, what needs to be checked.
 class SyncCard extends StatefulWidget {
   const SyncCard({super.key});
   @override
@@ -267,10 +276,10 @@ class _SyncCardState extends State<SyncCard> {
     if (!identical(s, _last)) {
       _last = s;
       _autoHide?.cancel();
-      // Only a SUCCESSFUL sync card with no rolled-back operations hides by
-      // itself; error cards stay so the retry countdown can be followed.
-      // A sync with duplicates (after a lost response) is worth showing too.
-      if (s != null && s.succeeded && s.summary!.rolledBack.isEmpty && s.summary!.duplicates == 0) {
+      // Only a SUCCESSFUL sync card with no new flags hides by itself; error
+      // cards stay so the retry countdown can be followed. A sync with
+      // duplicates (after a lost response) is worth showing too.
+      if (s != null && s.succeeded && s.summary!.flagsOpened.isEmpty && s.summary!.duplicates == 0) {
         _autoHide = Timer(const Duration(seconds: 6), () {
           if (mounted) setState(() => _dismissed = s);
         });
@@ -324,8 +333,12 @@ class _SyncCardState extends State<SyncCard> {
     }
 
     final o = s.summary!;
-    final rolledBack = o.rolledBack;
-    final ownRejections = o.results.where((x) => !x.accepted).toList();
+    final app = AppScope.of(context);
+    final narrow = pickLayout(MediaQuery.sizeOf(context)) == Layout.phone;
+    // Only the new flags that are still open: one resolved since then
+    // (here or on another tablet) drops off the card.
+    final stillOpen = {for (final f in app.openFlags) f.id};
+    final opened = [for (final f in o.flagsOpened) if (stillOpen.contains(f.id)) f];
     Widget count(String label, int n, [Color? color]) => Padding(
           padding: const EdgeInsets.only(right: 18),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -350,43 +363,54 @@ class _SyncCardState extends State<SyncCard> {
                   if (o.duplicates > 0) count('duplicates', o.duplicates),
                   count('received', o.received),
                   count('still pending', o.remaining, o.remaining > 0 ? Palette.local : null),
+                  if (o.flagsClosed.isNotEmpty) count('resolved', o.flagsClosed.length, Palette.accepted),
                 ]),
-                for (final r in ownRejections)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Tag('${r.opId} rejected · ${r.code}', Palette.rejected, icon: Icons.block_rounded),
-                  ),
               ]),
             ),
             closeButton,
           ]),
         ),
       ),
-      if (rolledBack.isNotEmpty) ...[
+      if (opened.isNotEmpty) ...[
         const SizedBox(height: 6),
         Card(
           color: Palette.rolledBack.withValues(alpha: 0.12),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Icon(Icons.undo_rounded, color: Palette.rolledBack),
+              const Icon(Icons.flag_rounded, color: Palette.rolledBack),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Rolled-back operations',
+                  Text(opened.length == 1 ? '1 new thing to check' : '${opened.length} new things to check',
                       style: t.textTheme.titleSmall?.copyWith(color: Palette.rolledBack, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 2),
-                  Text('These were accepted before, but an operation that comes earlier in the order made them invalid.',
-                      style: t.textTheme.bodySmall),
+                  if (!narrow)
+                    Text('Everything was recorded. These don\'t add up and need a person to look at them.',
+                        style: t.textTheme.bodySmall),
                   const SizedBox(height: 8),
-                  for (final r in rolledBack)
+                  for (final f in opened)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Text.rich(TextSpan(children: [
-                        TextSpan(text: r.opId, style: const TextStyle(fontWeight: FontWeight.w700)),
-                        TextSpan(text: '  ${r.code}  ', style: const TextStyle(color: Palette.rolledBack, fontWeight: FontWeight.w600)),
-                        TextSpan(text: describeCode(r.code!)),
-                      ])),
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text.rich(
+                        TextSpan(children: [
+                          TextSpan(text: '${flagTitles[f.kind] ?? f.kind}: ',
+                              style: const TextStyle(fontWeight: FontWeight.w700)),
+                          TextSpan(text: describeFlag(f, app.setup!, app.local!.ordered)),
+                        ]),
+                        // On a phone the full text is in the Log tab.
+                        maxLines: narrow ? 2 : null,
+                        overflow: narrow ? TextOverflow.ellipsis : null,
+                      ),
+                    ),
+                  if (!app.managerUnlocked)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => askManagerPin(context),
+                        icon: const Icon(Icons.lock_outline_rounded, size: 16),
+                        label: const Text('Unlock to resolve'),
+                      ),
                     ),
                 ]),
               ),

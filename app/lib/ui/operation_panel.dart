@@ -27,13 +27,49 @@ class _OperationPanelState extends State<OperationPanel> {
   final _qrKey = GlobalKey<QrInputState>();
 
   Future<void> _record(OperationRequest req) async {
-    final r = await AppScope.read(context).record(req);
+    final app = AppScope.read(context);
+    var r = await app.record(req);
+    if (r.isWarning) {
+      // The tablet's view disagrees. The person holding the item may know
+      // better, so they can save anyway; the log will flag it if needed.
+      final go = await _askSaveAnyway(r.code!);
+      if (!mounted) return;
+      if (go) {
+        r = await app.record(OperationRequest(
+            type: req.type,
+            qr: req.qr,
+            user: req.user,
+            supply: req.supply,
+            quantity: req.quantity,
+            force: true));
+      } else {
+        app.cancelWarning(r);
+      }
+    }
     if (r.succeeded) {
       HapticFeedback.mediumImpact();
       if (OpType.usesSupply(req.type)) setState(() => _quantity = 1);
     } else {
       HapticFeedback.heavyImpact();
     }
+  }
+
+  Future<bool> _askSaveAnyway(String code) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.help_outline_rounded),
+        title: Text(describeCode(code)),
+        content: const Text('This tablet may be out of date. If what you see in front of you is '
+            'different, save anyway: it will be recorded, and the lab manager will be asked to '
+            'check it if it doesn\'t add up.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save anyway')),
+        ],
+      ),
+    );
+    return yes == true;
   }
 
   void _onQr(String qr) {
@@ -115,12 +151,17 @@ class _OperationPanelState extends State<OperationPanel> {
           // Card: header row + square view + hint (~height = width + 70).
           final square = OpType.usesEquipment(_type) && k.maxHeight >= k.maxWidth + 220;
           if (!square) {
-            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            final column = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Expanded(child: content),
               const SizedBox(height: 10),
               const ResultBanner(),
               const SizedBox(height: 4),
             ]);
+            // When cards above take most of a phone screen, keep a usable
+            // minimum height and let the area scroll instead of overflowing.
+            const minHeight = 380.0;
+            if (k.maxHeight >= minHeight) return column;
+            return SingleChildScrollView(child: SizedBox(height: minHeight, child: column));
           }
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             SizedBox(height: k.maxWidth + 70, child: content),
@@ -373,31 +414,33 @@ class ResultBanner extends StatelessWidget {
 
   Widget _banner(BuildContext context, AppState app, OperationResult r) {
     final t = Theme.of(context);
-    var color = r.succeeded ? Palette.local : Palette.rejected;
+    var color = r.succeeded || r.isWarning ? Palette.local : Palette.rejected;
     final String title;
     final String body;
     Widget? tag;
     if (r.succeeded) {
       final op = r.operation!;
       title = '${typeNames[op.type]} saved · ${op.opId}';
-      // Once the operation is synced, show its status on the server.
       final d = app.device!;
       final waiting = d.pending.any((x) => x.opId == op.opId);
+      final flagged = app.openFlags.any((f) => f.opId == op.opId);
       final String status;
-      if (waiting) {
-        status = 'Not sent to the server yet';
-        tag = const Tag('Local', Palette.local, icon: Icons.cloud_off_rounded);
-      } else if (d.knownCodes.containsKey(op.opId) && d.knownCodes[op.opId] == null) {
-        color = Palette.accepted;
-        status = 'Accepted by the server';
-        tag = const Tag('Accepted', Palette.accepted, icon: Icons.cloud_done_rounded);
-      } else {
-        final code = d.knownCodes[op.opId];
+      if (flagged) {
         color = Palette.rejected;
-        status = 'Rejected by the server: ${code ?? ''}';
-        tag = const Tag('REJECTED', Palette.rejected, icon: Icons.block_rounded);
+        status = 'Recorded, but needs a check (see Needs attention)';
+        tag = const Tag('Check', Palette.rejected, icon: Icons.flag_rounded);
+      } else if (waiting) {
+        status = 'Saved on this tablet, not sent yet';
+        tag = const Tag('Local', Palette.local, icon: Icons.cloud_off_rounded);
+      } else {
+        color = Palette.accepted;
+        status = 'Synced with the server';
+        tag = const Tag('Synced', Palette.accepted, icon: Icons.cloud_done_rounded);
       }
-      body = '${_describe(app.setup!, op)}\n$status · clock ${op.clock}';
+      body = '${_describe(app.setup!, op)}\n$status · ${formatTime(op.at)}';
+    } else if (r.isWarning) {
+      title = '${typeNames[r.type] ?? r.type} not saved · ${r.code}';
+      body = '${describeCode(r.code!)} Nothing was saved.';
     } else {
       title = '${typeNames[r.type] ?? r.type} rejected · ${r.code}';
       body = describeCode(r.code!);
@@ -408,7 +451,8 @@ class ResultBanner extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         child: Row(children: [
-          Icon(r.succeeded ? Icons.check_circle_rounded : Icons.error_rounded, color: color),
+          Icon(r.succeeded ? Icons.check_circle_rounded : r.isWarning ? Icons.info_rounded : Icons.error_rounded,
+              color: color),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -442,6 +486,8 @@ class ResultBanner extends StatelessWidget {
       OpType.checkout => '${equipment(op.equipment)} → ${s.user(op.user)?.name}',
       OpType.returnItem => '${equipment(op.equipment)} returned',
       OpType.consume => '${supply(op.supply)} −${op.quantity}',
+      OpType.recount => '${supply(op.supply)} counted: ${op.quantity}',
+      OpType.resolve => describeResolution(op, s),
       _ => '${supply(op.supply)} +${op.quantity}',
     };
   }

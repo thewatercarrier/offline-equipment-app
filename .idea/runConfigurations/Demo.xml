@@ -1,0 +1,7 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Demo (server + app)" type="CompoundRunConfigurationType">
+    <toRun name="Server" type="DartCommandLineRunConfigurationType" />
+    <toRun name="App" type="FlutterRunConfigurationType" />
+    <method v="2" />
+  </configuration>
+</component>

@@ -1,4 +1,4 @@
-/// Pure rules: QR parsing, total order, operation validation and replay.
+/// Pure rules: QR parsing, total order, local checks, replay and flags.
 /// Nothing here keeps state between calls.
 library;
 
@@ -37,7 +37,7 @@ class Inventory {
   /// equipment -> user holding it (null when available)
   final Map<String, String?> equipment;
 
-  /// supply -> remaining quantity
+  /// supply -> remaining quantity (can go below zero; that raises a flag)
   final Map<String, int> stock;
 
   Inventory(this.equipment, this.stock);
@@ -57,24 +57,34 @@ class ReplayResult {
   /// Operations in total order.
   final List<Operation> ordered;
 
-  /// op_id -> rejection code (null when ACCEPTED). Every operation is a key.
-  final Map<String, String?> codes;
+  /// Every flag raised by the log, in order, with its resolved state.
+  final List<Flag> flags;
 
-  ReplayResult(this.inventory, this.ordered, this.codes);
+  ReplayResult(this.inventory, this.ordered, this.flags);
 
-  OpStatus statusOf(String opId) => OpStatus(opId, codes[opId]);
+  List<Flag> get openFlags => [for (final f in flags) if (!f.resolved) f];
+
+  Flag? flag(String id) {
+    for (final f in flags) {
+      if (f.id == id) return f;
+    }
+    return null;
+  }
 }
 
-/// Total order, validation and replay. The server and every device use the
-/// same object, so the same decision is made everywhere.
+/// Total order, local checks and replay. The server and every device use
+/// the same object, so the same result is computed everywhere.
 class Replayer {
   final Setup setup;
   Replayer(this.setup);
 
-  /// Total order: first the logical clock, then the device number on a tie.
-  /// Wall-clock time and arrival order are never used.
+  /// Total order: by order time (real time, capped at when the server first
+  /// saw the operation), then by the tablet's own timestamp, then by device
+  /// number. Two operations of the same device always keep their order.
   int compare(Operation x, Operation y) {
-    final c = x.clock.compareTo(y.clock);
+    var c = x.orderTime.compareTo(y.orderTime);
+    if (c != 0) return c;
+    c = x.hlc.compareTo(y.hlc);
     if (c != 0) return c;
     return _deviceNumber(x.device).compareTo(_deviceNumber(y.device));
   }
@@ -83,63 +93,125 @@ class Replayer {
 
   List<Operation> sort(Iterable<Operation> ops) => ops.toList()..sort(compare);
 
-  /// Validates an operation against an inventory. If it is valid, the inventory is
-  /// updated and null is returned; otherwise the code of the first failing
-  /// check is returned and the inventory is left unchanged.
-  String? apply(Inventory s, Operation op) {
+  /// Checks a new operation against the tablet's local view, without
+  /// changing it. Returns null if it looks fine, otherwise a code:
+  /// NOT_FOUND / LIMIT_EXCEEDED block the save; the warnings
+  /// (see [Code.isWarning]) can be overridden.
+  String? check(ReplayResult view, Operation op) {
+    final inv = view.inventory;
     switch (op.type) {
       case OpType.checkout:
-        {
-          final e = op.equipment;
-          final u = setup.user(op.user);
-          if (e == null || !s.equipment.containsKey(e) || u == null) {
-            return Code.notFound;
-          }
-          if (s.equipment[e] != null) return Code.alreadyOnLoan;
-          final limit = setup.roles[u.role] ?? 0;
-          if (s.heldBy(u.id) >= limit) return Code.limitExceeded;
-          s.equipment[e] = u.id;
-          return null;
+        final e = op.equipment;
+        final u = setup.user(op.user);
+        if (e == null || !inv.equipment.containsKey(e) || u == null) {
+          return Code.notFound;
         }
+        final holder = inv.equipment[e];
+        // Taking an item from someone else does not add to their count.
+        final held = inv.heldBy(u.id) - (holder == u.id ? 1 : 0);
+        if (held >= (setup.roles[u.role] ?? 0)) return Code.limitExceeded;
+        if (holder != null) return Code.alreadyOnLoan;
+        return null;
       case OpType.returnItem:
-        {
-          final e = op.equipment;
-          if (e == null || !s.equipment.containsKey(e)) return Code.notFound;
-          if (s.equipment[e] == null) return Code.notOnLoan;
-          s.equipment[e] = null;
-          return null;
-        }
+        final e = op.equipment;
+        if (e == null || !inv.equipment.containsKey(e)) return Code.notFound;
+        if (inv.equipment[e] == null) return Code.notOnLoan;
+        return null;
       case OpType.consume:
-        {
-          final x = op.supply;
-          if (x == null || !s.stock.containsKey(x)) return Code.notFound;
-          final quantity = op.quantity ?? 0;
-          if (s.stock[x]! < quantity) return Code.insufficientStock;
-          s.stock[x] = s.stock[x]! - quantity;
-          return null;
-        }
+        final x = op.supply;
+        if (x == null || !inv.stock.containsKey(x)) return Code.notFound;
+        if (inv.stock[x]! < (op.quantity ?? 0)) return Code.insufficientStock;
+        return null;
       case OpType.restock:
-        {
-          final x = op.supply;
-          if (x == null || !s.stock.containsKey(x)) return Code.notFound;
-          s.stock[x] = s.stock[x]! + (op.quantity ?? 0);
-          return null;
-        }
+      case OpType.recount:
+        final x = op.supply;
+        if (x == null || !inv.stock.containsKey(x)) return Code.notFound;
+        return null;
+      case OpType.resolve:
+        final f = op.ref == null ? null : view.flag(op.ref!);
+        if (f == null || f.resolved) return Code.notFound;
+        if (op.equipment != null && !inv.equipment.containsKey(op.equipment)) return Code.notFound;
+        if (op.user != null && setup.user(op.user) == null) return Code.notFound;
+        if (op.supply != null && !inv.stock.containsKey(op.supply)) return Code.notFound;
+        return null;
       default:
-        // Unknown types are not validated; they have no effect.
         return null;
     }
   }
 
-  /// Replay: starts from the initial inventory and applies the operations in
-  /// total order.
+  /// Replay: starts from the initial inventory and applies every operation
+  /// in total order. Nothing is skipped; things that don't add up raise flags.
   ReplayResult replay(Iterable<Operation> ops) {
-    final s = Inventory.initial(setup);
+    final inv = Inventory.initial(setup);
     final ordered = sort(ops);
-    final codes = <String, String?>{};
+    final flags = <Flag>[];
+    final resolvedIds = {
+      for (final op in ordered)
+        if (op.type == OpType.resolve && op.ref != null) op.ref!
+    };
+    final skewMs = (setup.settings.maxClockSkewS * 1000).round();
+
     for (final op in ordered) {
-      codes[op.opId] = apply(s, op);
+      if (op.receivedAt != null && op.at - op.receivedAt! > skewMs) {
+        flags.add(Flag(kind: FlagKind.clockAhead, opId: op.opId, device: op.device));
+      }
+      switch (op.type) {
+        case OpType.checkout:
+          final e = op.equipment, u = op.user;
+          if (e == null || !inv.equipment.containsKey(e) || setup.user(u) == null) break;
+          final previous = inv.equipment[e];
+          if (previous != null && previous != u) {
+            flags.add(Flag(
+                kind: FlagKind.doubleCheckout,
+                opId: op.opId,
+                equipment: e,
+                user: u,
+                previousUser: previous));
+          }
+          inv.equipment[e] = u; // the latest checkout is who has it now
+          final held = inv.heldBy(u!);
+          final limit = setup.roles[setup.user(u)!.role] ?? 0;
+          if (held > limit) {
+            flags.add(Flag(kind: FlagKind.overLimit, opId: op.opId, user: u, value: held));
+          }
+        case OpType.returnItem:
+          final e = op.equipment;
+          if (e == null || !inv.equipment.containsKey(e)) break;
+          if (inv.equipment[e] == null) {
+            flags.add(Flag(kind: FlagKind.returnNotOnLoan, opId: op.opId, equipment: e));
+          }
+          inv.equipment[e] = null;
+        case OpType.consume:
+          final x = op.supply;
+          if (x == null || !inv.stock.containsKey(x)) break;
+          inv.stock[x] = inv.stock[x]! - (op.quantity ?? 0);
+          if (inv.stock[x]! < 0) {
+            flags.add(Flag(
+                kind: FlagKind.negativeStock, opId: op.opId, supply: x, value: inv.stock[x]));
+          }
+        case OpType.restock:
+          final x = op.supply;
+          if (x == null || !inv.stock.containsKey(x)) break;
+          inv.stock[x] = inv.stock[x]! + (op.quantity ?? 0);
+        case OpType.recount:
+          final x = op.supply;
+          if (x == null || !inv.stock.containsKey(x)) break;
+          inv.stock[x] = op.quantity ?? 0;
+        case OpType.resolve:
+          // A resolution may carry a correction. It is the manager's word,
+          // so it raises no flags of its own.
+          final e = op.equipment;
+          if (e != null && inv.equipment.containsKey(e)) {
+            inv.equipment[e] = setup.user(op.user) == null ? null : op.user;
+          }
+          final x = op.supply;
+          if (x != null && inv.stock.containsKey(x)) inv.stock[x] = op.quantity ?? 0;
+        default:
+          // Unknown types have no effect.
+          break;
+      }
     }
-    return ReplayResult(s, ordered, codes);
+    return ReplayResult(inv, ordered,
+        [for (final f in flags) resolvedIds.contains(f.id) ? f.asResolved() : f]);
   }
 }

@@ -3,7 +3,9 @@
     "battery_threshold": 30,
     "mobile_batch": 1,
     "initial_backoff_s": 6,
-    "max_backoff_s": 24
+    "max_backoff_s": 24,
+    "max_clock_skew_s": 300,
+    "manager_pin_sha256": "ce6d982a46c56016cf2e0149ba544a453f5ccc4bd77efe4ab59d41efaf20d94f"
   },
   "roles": {
     "STUDENT": {

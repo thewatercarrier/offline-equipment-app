@@ -24,3 +24,9 @@
 {"command":"query","target":"T3"}
 {"command":"operation","device":"T3","type":"RETURN","qr":"EQP-E3-20"}
 {"command":"query","target":"T3"}
+{"command":"sync","device":"T3"}
+{"command":"reset","device":"T3"}
+{"command":"query","target":"T3"}
+{"command":"sync","device":"T3"}
+{"command":"operation","device":"T3","type":"CHECKOUT","qr":"EQP-E3-20","user":"u2"}
+{"command":"sync","device":"T3"}

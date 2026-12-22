@@ -7,8 +7,10 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:crypto/crypto.dart';
 import 'package:equipment_sync/equipment_sync.dart';
 import 'package:flutter/widgets.dart';
 
@@ -20,11 +22,20 @@ class OperationResult {
   final String type;
   final Operation? operation;
   final String? code;
+
+  /// A warning the person did not override: nothing was saved.
+  final bool isWarning;
   final DateTime time = DateTime.now();
   OperationResult.saved(Operation this.operation)
       : type = operation.type,
-        code = null;
-  OperationResult.rejected(this.type, String this.code) : operation = null;
+        code = null,
+        isWarning = false;
+  OperationResult.rejected(this.type, String this.code)
+      : operation = null,
+        isWarning = false;
+  OperationResult.warning(this.type, String this.code)
+      : operation = null,
+        isWarning = true;
   bool get succeeded => code == null;
 }
 
@@ -58,6 +69,45 @@ class AppState extends ChangeNotifier {
   int? batteryOverride;
   bool loseNextResponse = false;
   bool crashOnNextSave = false;
+
+  /// Shifts this tablet's wall clock (to demo a tablet with a wrong clock).
+  Duration clockOffset = Duration.zero;
+
+  // ------------------------------------------------------ lab manager
+  /// Unlocked with the manager PIN; only then can flags be resolved.
+  /// It locks again on its own: [managerTimeout] after the last manager
+  /// action, when the app goes to the background, or when the app closes.
+  bool managerUnlocked = false;
+  static const managerTimeout = Duration(minutes: 2);
+  Timer? _managerTimer;
+
+  bool get hasManagerPin => setup?.settings.managerPinSha256 != null;
+
+  /// Checks [pin] against the hash in the setup file and unlocks.
+  bool unlockManager(String pin) {
+    final hash = setup?.settings.managerPinSha256;
+    if (hash == null) return false;
+    final ok = sha256.convert(utf8.encode('lab-equipment:$pin')).toString() == hash;
+    if (ok) {
+      managerUnlocked = true;
+      touchManager();
+      notifyListeners();
+    }
+    return ok;
+  }
+
+  /// Restarts the auto-lock countdown (called on every manager action).
+  void touchManager() {
+    _managerTimer?.cancel();
+    if (managerUnlocked) _managerTimer = Timer(managerTimeout, lockManager);
+  }
+
+  void lockManager() {
+    _managerTimer?.cancel();
+    if (!managerUnlocked) return;
+    managerUnlocked = false;
+    notifyListeners();
+  }
 
   String get network => networkOverride ?? sensors.network;
   int get battery => batteryOverride ?? sensors.battery ?? 100;
@@ -93,7 +143,11 @@ class AppState extends ChangeNotifier {
     s._lastNetwork = s.network;
     s._lastBattery = s.battery;
     s._sensorSub = sensors.changed.listen((_) => s._environmentChanged());
-    s._lifecycle = AppLifecycleListener(onResume: s._environmentChanged);
+    s._lifecycle = AppLifecycleListener(
+      onResume: s._environmentChanged,
+      // Leaving the app (home button, screen lock) locks the manager mode.
+      onHide: s.lockManager,
+    );
     if (s.isSetUp) {
       // The setup file on the server may have changed (try in the background).
       unawaited(s.refreshSetup(quiet: true));
@@ -106,9 +160,9 @@ class AppState extends ChangeNotifier {
   Future<void> _loadDevice(Setup setup, String deviceId) async {
     final info = setup.device(deviceId);
     if (info == null) throw StateError('Device $deviceId is not in the setup data');
-    final d = Device(info, setup);
-    final (data, codes) = await db.readPersistentData();
-    d.load(data, codes: codes);
+    final d = Device(info, setup)
+      ..now = () => DateTime.now().add(clockOffset).millisecondsSinceEpoch;
+    d.load(await db.readPersistentData());
     // In-memory values (error count, next retry) start at zero in a new process.
     this.setup = setup;
     device = d;
@@ -126,6 +180,10 @@ class AppState extends ChangeNotifier {
     await db.writeSetup(deviceId, url, s);
     await _loadDevice(s, deviceId);
     notifyListeners();
+    // Sync once right away: if this tablet was set up before (or its data
+    // was deleted), the server's log tells it which operation ids it has
+    // already used, so none is reused.
+    await sync(automatic: true);
   }
 
   /// Fetches the setup data from the server again. Since no value is
@@ -176,10 +234,14 @@ class AppState extends ChangeNotifier {
       ..battery = battery;
   }
 
+  /// Records an operation. A warning is returned without saving anything
+  /// and without changing the screen: the UI asks "Save anyway?" and calls
+  /// this again with `force: true`, or calls [cancelWarning].
   Future<OperationResult> record(OperationRequest req) async {
     final d = device!;
     _pushEnvironment();
-    final draft = d.prepare(req); // every check, in validation order
+    final draft = d.prepare(req); // every check, in order
+    if (draft.isWarning) return OperationResult.warning(req.type, draft.code!);
     if (!draft.isValid) {
       return _operationDone(OperationResult.rejected(req.type, draft.code!));
     }
@@ -187,10 +249,14 @@ class AppState extends ChangeNotifier {
     final crash = crashOnNextSave;
     // Atomic write first, then the in-memory state. If the write is cut off
     // (the process dies), memory is gone anyway and the database rolls back.
-    await db.saveOperation(op, op.clock, d.counter + 1, crashWhileWriting: crash);
+    await db.saveOperation(op, d.clock.max(op.hlc), d.counter + 1,
+        crashWhileWriting: crash);
     d.save(op);
     return _operationDone(OperationResult.saved(op));
   }
+
+  /// The person chose "Cancel" on a warning: show that nothing was saved.
+  void cancelWarning(OperationResult r) => _operationDone(r);
 
   OperationResult _operationDone(OperationResult r) {
     lastOperation = r;
@@ -248,8 +314,8 @@ class AppState extends ChangeNotifier {
     await db.saveSync(
       sentIds: outgoing.map((op) => op.opId),
       log: d.known,
-      codes: d.knownCodes,
       clock: d.clock,
+      counter: d.counter,
     );
     final result = _syncDone(SyncResult.succeeded(summary, automatic: automatic));
     // If a value in the setup file changed (e.g. battery_threshold), the app
@@ -325,15 +391,24 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setClockOffset(Duration v) {
+    clockOffset = v;
+    notifyListeners();
+  }
+
   // ================================================================ view
 
   /// Local view: the known log + pending operations, replayed by the engine.
   ReplayResult? get local => device?.localReplay();
 
+  /// Open flags in the local view (the "Needs attention" list).
+  List<Flag> get openFlags => local?.openFlags ?? const [];
+
   @override
   void dispose() {
     _retryTimer?.cancel();
     _countdown?.cancel();
+    _managerTimer?.cancel();
     _sensorSub?.cancel();
     _lifecycle?.dispose();
     sensors.dispose();

@@ -1,12 +1,13 @@
-/// Inventory (the local view) and the operation log. Operations saved offline
-/// and operations accepted / rejected by the server get different colors and
-/// tags.
+/// Inventory (the local view), the "Needs attention" list and the
+/// operation log. Operations saved offline, synced operations and operations
+/// with an open flag get different colors and tags.
 library;
 
 import 'package:equipment_sync/equipment_sync.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../main.dart';
+import 'attention.dart';
 import 'strings.dart';
 import 'theme.dart';
 
@@ -58,6 +59,9 @@ class _Inventory extends StatelessWidget {
     final local = app.local!.inventory;
     // Anything that differs from what the server knows is "not synced yet".
     final known = d.replayer.replay(d.known).inventory;
+    final flagged = <String>{
+      for (final f in app.openFlags) ...[?f.equipment, ?f.supply]
+    };
     final t = Theme.of(context);
 
     return Card(
@@ -73,9 +77,11 @@ class _Inventory extends StatelessWidget {
             ),
             title: Text(e.name),
             subtitle: Text('${e.id} · ${s.user(local.equipment[e.id])?.name ?? 'Available'}'),
-            trailing: local.equipment[e.id] != known.equipment[e.id]
-                ? const Tag('Local', Palette.local, icon: Icons.cloud_off_rounded)
-                : null,
+            trailing: flagged.contains(e.id)
+                ? const Tag('Check', Palette.rejected, icon: Icons.flag_rounded)
+                : local.equipment[e.id] != known.equipment[e.id]
+                    ? const Tag('Local', Palette.local, icon: Icons.cloud_off_rounded)
+                    : null,
           ),
         const _Header('Supplies'),
         for (final x in s.supplies)
@@ -86,12 +92,17 @@ class _Inventory extends StatelessWidget {
             title: Text(x.name),
             subtitle: Text(x.id),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-              if (local.stock[x.id] != known.stock[x.id]) ...[
+              if (flagged.contains(x.id)) ...[
+                const Tag('Check', Palette.rejected, icon: Icons.flag_rounded),
+                const SizedBox(width: 10),
+              ] else if (local.stock[x.id] != known.stock[x.id]) ...[
                 const Tag('Local', Palette.local, icon: Icons.cloud_off_rounded),
                 const SizedBox(width: 10),
               ],
               Text('${local.stock[x.id]}',
-                  style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+                  style: t.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: (local.stock[x.id] ?? 0) < 0 ? Palette.rejected : null)),
             ]),
           ),
       ]),
@@ -109,12 +120,13 @@ class _Log extends StatelessWidget {
     final app = AppScope.of(context);
     final d = app.device!;
     final s = app.setup!;
-    // The local result of each pending operation also comes from the engine.
-    final localCodes = app.local!.codes;
-    final server = d.known.reversed.toList(); // newest on top
+    // Operations that raised a flag that is still open.
+    final flaggedOps = {for (final f in app.openFlags) f.opId};
+    final server = d.replayer.sort(d.known).reversed.toList(); // newest on top
 
     return Card(
       child: CustomScrollView(slivers: [
+        const AttentionSlivers(),
         SliverToBoxAdapter(
           child: _Header('Pending operations',
               trailing: Tag('${d.pending.length}', d.pending.isEmpty ? Palette.accepted : Palette.local)),
@@ -131,14 +143,13 @@ class _Log extends StatelessWidget {
             _OperationRow(
               operation: op,
               setup: s,
-              tag: localCodes[op.opId] == null
-                  ? const Tag('Local', Palette.local, icon: Icons.cloud_off_rounded)
-                  // Newer server data made it invalid locally as well.
-                  : Tag('Local · ${localCodes[op.opId]}', Palette.rejected, icon: Icons.cloud_off_rounded),
+              tag: flaggedOps.contains(op.opId)
+                  ? const Tag('Local · Check', Palette.rejected, icon: Icons.flag_rounded)
+                  : const Tag('Local', Palette.local, icon: Icons.cloud_off_rounded),
             ),
         ]),
         SliverToBoxAdapter(
-          child: _Header('Server log (last sync)', trailing: Tag('${server.length}', Theme.of(context).colorScheme.primary)),
+          child: _Header('Synced log', trailing: Tag('${server.length}', Theme.of(context).colorScheme.primary)),
         ),
         SliverList.list(children: [
           for (final op in server)
@@ -146,9 +157,9 @@ class _Log extends StatelessWidget {
               operation: op,
               setup: s,
               thisDevice: op.device == d.id,
-              tag: d.knownCodes[op.opId] == null
-                  ? const Tag('Accepted', Palette.accepted, icon: Icons.cloud_done_rounded)
-                  : Tag('REJECTED · ${d.knownCodes[op.opId]}', Palette.rejected, icon: Icons.block_rounded),
+              tag: flaggedOps.contains(op.opId)
+                  ? const Tag('Check', Palette.rejected, icon: Icons.flag_rounded)
+                  : const Tag('Synced', Palette.accepted, icon: Icons.cloud_done_rounded),
             ),
         ]),
         const SliverToBoxAdapter(child: SizedBox(height: 8)),
@@ -172,12 +183,16 @@ class _OperationRow extends StatelessWidget {
       OpType.checkout => Icons.north_east_rounded,
       OpType.returnItem => Icons.south_west_rounded,
       OpType.consume => Icons.remove_rounded,
+      OpType.recount => Icons.fact_check_outlined,
+      OpType.resolve => Icons.task_alt_rounded,
       _ => Icons.add_rounded,
     };
     final what = switch (op.type) {
       OpType.checkout => '${op.equipment} → ${setup.user(op.user)?.name ?? op.user}',
       OpType.returnItem => '${op.equipment} returned',
       OpType.consume => '${op.supply} −${op.quantity}',
+      OpType.recount => '${op.supply} counted: ${op.quantity}',
+      OpType.resolve => describeResolution(op, setup),
       _ => '${op.supply} +${op.quantity}',
     };
     return ListTile(
@@ -188,7 +203,7 @@ class _OperationRow extends StatelessWidget {
         child: Icon(icon, size: 18),
       ),
       title: Text(what),
-      subtitle: Text('${op.opId} · ${typeNames[op.type]} · clock ${op.clock}${thisDevice ? ' · this device' : ''}'),
+      subtitle: Text('${op.opId} · ${whenAndWhere(op, setup)}${thisDevice ? ' (this tablet)' : ''}'),
       trailing: tag,
     );
   }

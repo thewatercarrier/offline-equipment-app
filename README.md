@@ -5,25 +5,32 @@ keep working **without an internet connection**.
 
 Every lab has a tablet. Someone scans the QR code on a device (say, a
 Raspberry Pi) and the tablet records "Alice took it". If the tablet is offline,
-it keeps the record and sends it to the server later. When two offline tablets
-make conflicting choices (for example, both lend the same board to two different
-people), every tablet and the server end up agreeing on the same answer, and the
-app clearly shows which operation lost.
+it keeps the record and sends it to the server later.
+
+Offline tablets can disagree: two of them may lend the same board to two
+different people. The system never throws a record away, because it describes
+something that really happened. Instead, every tablet and the server compute the
+same picture of who has what, and anything that doesn't add up shows up in a
+**Needs attention** list, in plain words, for the lab manager to confirm or fix.
 
 The full list of rules is in [SPEC.md](SPEC.md).
 
 ## How it works, in short
 
 1. Every operation gets an id (`T1-3` = the 3rd operation on tablet T1) and a
-   **logical clock** number.
-2. Operations are put in **one fixed order**: smaller clock first; on a tie,
-   the smaller device number first. Real time and arrival order are ignored.
+   timestamp from a **hybrid logical clock**: real time, plus a small counter so
+   one tablet's operations always stay in order.
+2. All operations are put in **one fixed order by when they happened**. A tablet
+   whose clock is wrong can't jump ahead: an operation is never ordered later than
+   the moment the server first saw it, and it gets flagged.
 3. The current state (who holds what, how much stock is left) is never stored
-   as a fact. It is **recomputed from scratch** by replaying all operations in
-   that order. Since everyone uses the same order and the same rules, everyone
-   gets the same result.
+   as a fact. It is **recomputed from scratch** by replaying every operation in
+   that order. Nothing is rejected; things that don't add up (a board checked out
+   twice, stock below zero) become **flags**.
 4. A tablet saves new operations locally and syncs them when it can. If the
    network fails, it waits a bit longer after each failure before trying again.
+5. The server writes every operation to a log file before it answers, so a
+   restart loses nothing.
 
 ## Technologies
 
@@ -35,6 +42,7 @@ The full list of rules is in [SPEC.md](SPEC.md).
 | `dart:io` | A small HTTP server that keeps the log in memory. |
 | `mobile_scanner`, `qr_flutter` | Scanning QR codes with the camera, and showing demo QR codes. |
 | `connectivity_plus`, `battery_plus` | Reading the network type and battery level. |
+| `crypto` | Checking the lab manager's PIN against a hash. |
 | **Python** | Test tools only: an independent second implementation used to check the Dart engine. |
 
 ## Folders
@@ -73,9 +81,18 @@ dart pub get
 dart run bin/server.dart ../example_setup.json 8080
 ```
 
-When it starts, the server prints the addresses you can use in the app. If you
-edit the setup file while the server is running, it reloads the file on the
-next request and replays the log with the new values.
+When it starts, the server prints the addresses you can use in the app. Every
+operation is saved to `server/server_log.jsonl`; delete that file to start from
+scratch. If you edit the setup file while the server is running, it reloads the
+file on the next request and replays the log with the new values.
+
+The lab manager's PIN in `example_setup.json` is **1234**. To set your own:
+
+```bash
+python3 -c "import hashlib; print(hashlib.sha256(b'lab-equipment:YOUR_PIN').hexdigest())"
+```
+
+and put the result in `settings.manager_pin_sha256`.
 
 Endpoints: `GET /setup`, `POST /sync`, and `GET /state` (for demos).
 
@@ -99,8 +116,9 @@ flutter run -d <simulator or device>
 - On first launch, enter the server address and pick which tablet this is (T1, T2, T3).
 - In the simulator the address is `http://localhost:8080`; on a real phone, use your Mac's local IP.
 - The simulator has no camera, so the QR box switches to manual entry. Type a code or tap one of the demo codes, then press Save.
-- Test panel (🧪): override the network type and battery level, lose the next sync response,
-  crash the app while saving, show the demo QR codes, or delete the device's local data.
+- Test panel (🧪): override the network type and battery level, set the tablet's clock ahead,
+  lose the next sync response, crash the app while saving, show the demo QR codes, or delete
+  the device's local data.
 
 ### Command line
 
@@ -129,10 +147,23 @@ python3 tools/generate_scenarios.py    # regenerates the expected results of the
 ## Try the conflict demo
 
 1. Start the server, and run the app on two devices (T1 and T2).
-2. Sync both devices once, so their clocks are equal.
-3. Set both to **offline** (test panel → Network: None, or turn off Wi-Fi on a real phone).
-4. On T1, check out the Jetson Nano (`EQP-RP6-16`) to Alice. On T2, check out the same board to Daniel.
-5. Bring T2 online and sync: its checkout is **accepted**.
-6. Bring T1 online and sync: T1's checkout has the same clock but a smaller
-   device number, so it comes first. T1 wins, and T2's checkout is **rolled back**.
-   Both devices show a "Rolled-back operations" warning.
+2. Set both to **offline** (test panel → Network: None, or turn off Wi-Fi on a real phone).
+3. On T1, check out the Jetson Nano (`EQP-RP6-16`) to Alice.
+4. A minute later, on T2, check out the same board to Daniel.
+5. Bring both online and sync. Both checkouts are recorded. The board shows as
+   with **Daniel** (the latest checkout), and both tablets show
+   "1 new thing to check": the board was checked out twice without a return.
+6. Open the Log tab, tap **Unlock**, enter the PIN (`1234`), and either
+   **Confirm** ("yes, Daniel has it") or **Fix** (pick who really has it).
+   After the next sync, the flag is gone on every tablet.
+
+## Project history
+
+- **v1** (git tag [`v1`](../../tree/v1)): every device and the server reached the
+  same result by replaying operations in a logical-clock order, and an operation
+  could be **rejected after the fact** if an earlier one arrived late.
+- **v2** (current): it turned out that rejecting a record after the fact makes the
+  system disagree with reality — the board is already in someone's hands. v2 orders
+  operations by real time with a hybrid logical clock, never rejects a saved
+  operation, turns inconsistencies into flags for the lab manager, and keeps the
+  server's log on disk. The reasoning is in [SPEC.md](SPEC.md#10-history).
